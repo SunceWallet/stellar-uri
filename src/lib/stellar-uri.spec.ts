@@ -257,7 +257,7 @@ test.serial(
   'verifySignature() returns false when the signature is not valid',
   async t => {
     const uriStr =
-      'web+stellar:pay?destination=GCALNQQBXAPZ2WIRSDDBMSTAKCUH5SG6U76YBFLQLIXJTF7FE5AX7AOO&amount=120.1234567&memo=skdjfasf&msg=pay%20me%20with%20lumens&origin_domain=someDomain.com?signature=invalid';
+      'web+stellar:pay?destination=GCALNQQBXAPZ2WIRSDDBMSTAKCUH5SG6U76YBFLQLIXJTF7FE5AX7AOO&amount=120.1234567&memo=skdjfasf&msg=pay%20me%20with%20lumens&origin_domain=someDomain.com&signature=invalid';
     const uri = new StellarUri(uriStr);
     t.context.StellarTomlResolver.withArgs('someDomain.com').resolves({
       URI_REQUEST_SIGNING_KEY: stellarPublicKey
@@ -277,6 +277,56 @@ test.serial(
       URI_REQUEST_SIGNING_KEY: stellarPublicKey
     });
 
-    t.true(await uri.verifySignature());
+    t.deepEqual(await uri.verifySignatureDetails(), {
+      status: 'verified',
+      signingKey: stellarPublicKey
+    });
+    t.is(t.context.StellarTomlResolver.callCount, 1);
+  }
+);
+
+test.serial(
+  'signature details track the TOML key through rotation',
+  async t => {
+    const originalKey = Keypair.random();
+    const rotatedKey = Keypair.random();
+    const original = new StellarUri(
+      'web+stellar:tx?xdr=test&origin_domain=example.org'
+    );
+    original.pubkey = Keypair.random().publicKey();
+    original.addSignature(originalKey);
+    const rotated = new StellarUri(
+      'web+stellar:tx?xdr=test&origin_domain=example.org'
+    );
+    rotated.addSignature(rotatedKey);
+
+    t.context.StellarTomlResolver.onFirstCall().resolves({
+      URI_REQUEST_SIGNING_KEY: originalKey.publicKey()
+    });
+    t.context.StellarTomlResolver.resolves({
+      URI_REQUEST_SIGNING_KEY: rotatedKey.publicKey()
+    });
+
+    t.deepEqual(await original.verifySignatureDetails(), {
+      status: 'verified',
+      signingKey: originalKey.publicKey()
+    });
+    t.deepEqual(await original.verifySignatureDetails(), { status: 'invalid' });
+    t.deepEqual(await rotated.verifySignatureDetails(), {
+      status: 'verified',
+      signingKey: rotatedKey.publicKey()
+    });
+    t.is(t.context.StellarTomlResolver.callCount, 3);
+  }
+);
+
+test.serial(
+  'strict replacement lookup rejects duplicate query parameters',
+  t => {
+    const uri = new StellarUri(
+      'web+stellar:tx?replace=sourceAccount:X;X:Account&replace=seqNum:Y;Y:Sequence'
+    );
+    t.throws(() => uri.getReplacements({ strict: true }));
+    t.is(uri.getReplacements().length, 1);
   }
 );

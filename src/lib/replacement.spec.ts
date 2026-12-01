@@ -52,3 +52,33 @@ test('ReplacementsParser.toString outputs the right string', t => {
   const actual = ReplacementsParser.toString(replacements);
   t.is(actual, expected);
 });
+
+test('strict parsing accepts shared identifiers and keeps colons in hints', t => {
+  t.deepEqual(
+    ReplacementsParser.parseStrict(
+      'sourceAccount:X,operations[0].sourceAccount:X;X:Sign in: example.org'
+    ),
+    [
+      { path: 'sourceAccount', id: 'X', hint: 'Sign in: example.org' },
+      {
+        path: 'operations[0].sourceAccount',
+        id: 'X',
+        hint: 'Sign in: example.org'
+      }
+    ]
+  );
+});
+
+test('strict parsing rejects malformed and conflicting lists', t => {
+  for (const value of [
+    '',
+    'sourceAccount:X',
+    'sourceAccount:X;Y:Account',
+    'operations[0]..sourceAccount:X;X:Account',
+    'operations.len:X;X:Count',
+    'sourceAccount:X;X:Account,Y:Unused',
+    'sourceAccount:X,sourceAccount:Y;X:One,Y:Two'
+  ]) {
+    t.throws(() => ReplacementsParser.parseStrict(value));
+  }
+});

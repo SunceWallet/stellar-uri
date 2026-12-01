@@ -10,6 +10,11 @@ export enum StellarUriType {
   Pay = 'pay'
 }
 
+export type SignatureVerification =
+  | { status: 'verified'; signingKey: string }
+  | { status: 'unsigned' }
+  | { status: 'invalid' };
+
 /**
  * A base class for parsing or constructing SEP-0007 style Stellar URIs.
  *
@@ -211,32 +216,36 @@ export abstract class StellarUri {
    * Returns false if signature verification fails, or if there is a problem looking up the stellar.toml associated with the origin domain.
    */
   public async verifySignature(): Promise<boolean> {
+    const verification = await this.verifySignatureDetails();
+    return verification.status !== 'invalid';
+  }
+
+  /** Verifies the request and returns the key used to check a valid signature. */
+  public async verifySignatureDetails(): Promise<SignatureVerification> {
     const originDomain = this.originDomain;
     const signature = this.signature;
     if (!originDomain && !signature) {
-      // if there's no origin domain or signature then there's nothing to verify
-      return true;
+      return { status: 'unsigned' };
     }
 
     if (!originDomain || !signature) {
-      // we can fail fast if neither of them are set since we can't verify without both
-      return false;
+      return { status: 'invalid' };
     }
 
     try {
       const toml = await StellarToml.Resolver.resolve(originDomain);
       const signingKey = toml.URI_REQUEST_SIGNING_KEY;
-
-      if (!signingKey) {
-        return false;
+      if (signingKey) {
+        const keypair = Keypair.fromPublicKey(signingKey);
+        const payload = this.createSignaturePayload();
+        if (keypair.verify(payload, Buffer.from(signature, 'base64'))) {
+          return { status: 'verified', signingKey };
+        }
       }
-      const keypair = Keypair.fromPublicKey(signingKey);
-      const payload = this.createSignaturePayload();
-      return keypair.verify(payload, Buffer.from(signature, 'base64'));
     } catch (e) {
-      // if something fails we assume signature verification failed
-      return false;
+      return { status: 'invalid' };
     }
+    return { status: 'invalid' };
   }
 
   /**
@@ -255,8 +264,15 @@ export abstract class StellarUri {
   /**
    * Gets a list of fields in the transaction that need to be replaced.
    */
-  public getReplacements() {
-    return ReplacementsParser.parse(this.getParam('replace'));
+  public getReplacements(options: { strict?: boolean } = {}) {
+    if (!options.strict) {
+      return ReplacementsParser.parse(this.getParam('replace'));
+    }
+    const values = this.uri.searchParams.getAll('replace');
+    if (values.length > 1) {
+      throw new Error('Duplicate SEP-7 replace parameter');
+    }
+    return ReplacementsParser.parseStrict(values[0] ?? null);
   }
 
   /**

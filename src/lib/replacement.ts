@@ -33,6 +33,57 @@ export class ReplacementsParser {
     return replacements;
   }
 
+  public static parseStrict(value: string | null): Replacement[] {
+    if (value === null) {
+      return [];
+    }
+
+    const sections = value.split(this.TXN_HINT_SEPARATOR);
+    if (sections.length !== 2) {
+      throw new Error('Invalid SEP-7 replacement list');
+    }
+
+    const hints = new Map<string, string>();
+    for (const entry of sections[1].split(this.LIST_SEPARATOR)) {
+      const separator = entry.indexOf(this.ID_SEPARATOR);
+      const id = entry.slice(0, separator);
+      if (separator <= 0 || !id.trim() || hints.has(id)) {
+        throw new Error('Invalid SEP-7 replacement hint');
+      }
+      hints.set(id, entry.slice(separator + 1));
+    }
+
+    const fieldPath = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*|\[(?:0|[1-9][0-9]*)\])*$/;
+    const paths = new Map<string, string>();
+    const usedIds = new Set<string>();
+    const replacements: Replacement[] = [];
+    for (const entry of sections[0].split(this.LIST_SEPARATOR)) {
+      const [path, id, extra] = entry.split(this.ID_SEPARATOR);
+      if (
+        !fieldPath.test(path) ||
+        path.split('.').pop() === 'len' ||
+        !hints.has(id) ||
+        extra !== undefined
+      ) {
+        throw new Error('Invalid SEP-7 replacement target');
+      }
+      const existing = paths.get(path);
+      if (existing !== undefined && existing !== id) {
+        throw new Error('Conflicting SEP-7 replacement target');
+      }
+      if (existing === undefined) {
+        paths.set(path, id);
+        usedIds.add(id);
+        replacements.push({ id, path, hint: hints.get(id)! });
+      }
+    }
+
+    if (usedIds.size !== hints.size) {
+      throw new Error('Unused SEP-7 replacement hint');
+    }
+    return replacements;
+  }
+
   public static toString(replacements: Replacement[]) {
     if (!replacements || replacements.length === 0) {
       return '';

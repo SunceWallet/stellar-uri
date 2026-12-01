@@ -131,3 +131,30 @@ test('replace with MAX_INT', t => {
     '922337203685.4775807'
   );
 });
+
+test('operation-source replacement preserves a two-operation total fee', t => {
+  const tx = new TransactionBuilder(new Account(pubKey, '-1'), {
+    fee: '100',
+    networkPassphrase: Networks.TESTNET
+  })
+    .setTimeout(0)
+    .addOperation(
+      Operation.manageData({ name: 'example.org auth', value: 'nonce' })
+    )
+    .addOperation(
+      Operation.manageData({ name: 'web_auth_domain', value: 'example.org' })
+    )
+    .build();
+  const uri = TransactionStellarUri.forTransaction(tx);
+  const source = 'GALUXTZIBMJTK2CFVVPCGO6LIMIQLMXHAV22LI3LU6KXA6JL4IMQB5H6';
+  uri.addReplacement({
+    id: 'X',
+    path: 'operations[0].sourceAccount',
+    hint: 'account'
+  });
+  const result = uri.replace({ X: source }).getTransaction();
+
+  t.is(result.fee, '200');
+  t.is(result.sequence, '0');
+  t.is(result.operations[0].source, source);
+});
