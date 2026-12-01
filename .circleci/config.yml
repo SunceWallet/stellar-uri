@@ -1,48 +1,24 @@
-# https://circleci.com/docs/2.0/language-javascript/
-version: 2
+version: 2.1
+
 jobs:
-  "node-8":
+  node-22:
     docker:
-      - image: circleci/node:8
-    working_directory: ~/typescript-starter
-    steps:
-      - checkout
-      # Download and cache dependencies
-      - restore_cache:
-          keys:
-          - v1-dependencies-{{ checksum "package.json" }}
-          # fallback to using the latest cache if no exact match is found
-          - v1-dependencies-
-      - run: npm install
-      - save_cache:
-          paths:
-            - node_modules
-          key: v1-dependencies-{{ checksum "package.json" }}
-      - run: npm test
-      - run: npx nyc report --reporter=lcov | npx codecov
-      - run: npm run cov:check
-  "node-latest":
-    docker:
-      - image: circleci/node:latest
-    working_directory: ~/typescript-starter
+      - image: node:22-bookworm
     steps:
       - checkout
       - restore_cache:
           keys:
-          - v1-dependencies-{{ checksum "package.json" }}
-          - v1-dependencies-
-      - run: npm install
+            - v2-dependencies-{{ checksum "yarn.lock" }}
+      - run: npx --yes yarn@1.22.22 install --frozen-lockfile
       - save_cache:
           paths:
             - node_modules
-          key: v1-dependencies-{{ checksum "package.json" }}
+          key: v2-dependencies-{{ checksum "yarn.lock" }}
       - run: npm test
       - run: npx nyc report --reporter=lcov | npx codecov
       - run: npm run cov:check
 
 workflows:
-  version: 2
   build:
     jobs:
-      - "node-8"
-      - "node-latest"
+      - node-22
